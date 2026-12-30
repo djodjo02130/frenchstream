@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.18
+
+- Fix vidzy (et premium/FSvid) : le lecteur a migré de l'IIFE obfusquée vers un lecteur **videojs** qui expose la source m3u8 en clair dans une var JS `SRC="https:\/\/host\/hls\/.../master.m3u8?s=TOK&e=EXP"` (slashes échappés, token de signature déjà inclus). Les anciens patterns (`src:"…"`, IIFE sandbox, JS packé) ne matchaient plus ce format → `resolveVidzy` renvoyait `null`, donc zéro stream pour les films servis uniquement par vidzy (ex. newsid 15141958). Nouveau helper `extractVideojsSrc` (dé-échappe `\/`, filtre le leurre `/troll/`), appelé en chemin principal dans `resolveVidzy` et `resolvePremium` avant les anciens chemins conservés en fallback.
+
 ## 1.10.17
 
 - Fix son sans image dans Stremio (lecteur interne, Windows) : les CDN premium et vidzy inspectent le `User-Agent`. Face a celui de ffmpeg par defaut (`Lavf/...`) ils renvoient un leurre de 18 s en 1920x1080 (premium) ou refusent (vidzy), au lieu du film. Le serveur de Stremio transcodant avec ffmpeg, il sondait le leurre et generait une playlist de 5 segments au lieu de 1426 : audio present, video inexploitable. `proxyHeaders.request` porte desormais un `User-Agent` navigateur sur tous les flux, et plus seulement sur ceux dont le resolver fournit deja des en-tetes (premium n'en avait aucun). Mesure : avec un UA navigateur la duree sondee passe de 18 s a 5704 s. voe n'etait pas affecte (pas de filtrage sur l'UA).

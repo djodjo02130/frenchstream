@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.19
+
+- Fix lenteur lecture Stremio : timeout resolver 10s → 5s (vidzy/uqload/voe <600ms, premium/filmoon timeout rapide)
+
 ## 1.10.18
 
 - Fix vidzy (et premium/FSvid) : le lecteur a migré de l'IIFE obfusquée vers un lecteur **videojs** qui expose la source m3u8 en clair dans une var JS `SRC="https:\/\/host\/hls\/.../master.m3u8?s=TOK&e=EXP"` (slashes échappés, token de signature déjà inclus). Les anciens patterns (`src:"…"`, IIFE sandbox, JS packé) ne matchaient plus ce format → `resolveVidzy` renvoyait `null`, donc zéro stream pour les films servis uniquement par vidzy (ex. newsid 15141958). Nouveau helper `extractVideojsSrc` (dé-échappe `\/`, filtre le leurre `/troll/`), appelé en chemin principal dans `resolveVidzy` et `resolvePremium` avant les anciens chemins conservés en fallback.

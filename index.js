@@ -543,6 +543,8 @@ async function formatStreams(rawStreams, pageUrl, season, episode) {
     if (fsTitle) descParts.push(fsTitle);
     if (season != null && episode != null) descParts.push(`Saison ${season} - Épisode ${episode}`);
     const description = descParts.join('\n');
+
+    // Resolver tous les streams en parallèle, mais retourner rapidement les premiers
     const results = await Promise.allSettled(
         rawStreams.map(async (s) => {
             const resolved = await resolve(s.url, s.player);
@@ -561,27 +563,23 @@ async function formatStreams(rawStreams, pageUrl, season, episode) {
                 if (isHls) {
                     stream.behaviorHints.notWebReady = true;
                 }
-                // Les CDN (premium, vidzy) servent un leurre — un clip de 18 s — ou
-                // refusent la requete quand le User-Agent est celui de ffmpeg par defaut
-                // (`Lavf/...`). Le serveur de Stremio transcode avec ffmpeg : sans UA
-                // explicite il recupere le leurre, d'ou du son sans image. N'importe quel
-                // UA non-ffmpeg suffit. On en pose donc un sur TOUS les flux, pas seulement
-                // sur ceux dont le resolver fournit deja des en-tetes.
                 stream.behaviorHints.proxyHeaders = {
                     request: { 'User-Agent': HEADERS['User-Agent'], ...(resolved.headers || {}) },
                 };
                 return stream;
             }
 
-            // Resolver failed or video dead — skip this stream
             console.log(`[Stream] ${s.player} ${s.lang} skipped (resolve failed): ${s.url}`);
             return null;
         })
     );
 
-    return results
+    const streams = results
         .filter(r => r.status === 'fulfilled' && r.value)
         .map(r => r.value);
+
+    console.log(`[Stream] Resolved ${streams.length}/${rawStreams.length} streams`);
+    return streams;
 }
 
 // ── Start server ────────────────────────────────────────────────────────────

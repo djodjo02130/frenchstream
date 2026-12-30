@@ -15,7 +15,7 @@ if (TMDB_API_KEY) console.log('[TMDB] API key configured');
 
 const manifest = {
     id: 'org.frenchstream.addon',
-    version: '1.10.19',
+    version: '1.10.20',
     name: 'French Stream',
     description: 'Films et Séries en streaming depuis FrenchStream',
     logo: 'https://fs9.lol/templates/starter/images/logo-fs.svg',
@@ -261,6 +261,7 @@ builder.defineStreamHandler(async ({ type, id, config }) => {
             streams = await getStreamsByImdbId(baseId, type, season, episode, lang);
         }
 
+        console.log(`[Stream] Returning ${streams.length} streams`);
         return { streams };
     } catch (err) {
         console.error('Stream error:', err.message);

@@ -1,3 +1,4 @@
+## 1.10.20\n\n- Debug: log streams returned\n
 # Changelog
 
 ## 1.10.19

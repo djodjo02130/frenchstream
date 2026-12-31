@@ -1,8 +1,12 @@
-const { addonBuilder, serveHTTP } = require('stremio-addon-sdk');
+const express = require('express');
+const { addonBuilder, getRouter } = require('stremio-addon-sdk');
+const landingTemplate = require('stremio-addon-sdk/src/landingTemplate');
 const { scrapeCatalog, scrapeFilmPage, scrapeSeriesPage, findBestMatch, searchFS, scrapeMetadata, scrapeTmdbId } = require('./lib/scraper');
 const { resolveBaseUrl, getBaseUrl, HEADERS } = require('./lib/utils');
 const { resolve } = require('./lib/resolvers');
 const cache = require('./lib/cache');
+const { runWithRequestContext, getRequestBaseUrl } = require('./lib/request-context');
+const { buildProxyUrl, createHlsRouter } = require('./lib/hls-proxy');
 
 // ── TMDB API key (from HA config or env) ────────────────────────────────────
 let TMDB_API_KEY = process.env.TMDB_API_KEY || '';
@@ -15,7 +19,7 @@ if (TMDB_API_KEY) console.log('[TMDB] API key configured');
 
 const manifest = {
     id: 'org.frenchstream.addon',
-    version: '1.10.20',
+    version: '1.10.21',
     name: 'French Stream',
     description: 'Films et Séries en streaming depuis FrenchStream',
     logo: 'https://fs9.lol/templates/starter/images/logo-fs.svg',
@@ -534,6 +538,7 @@ const LANG_FLAGS = { VF: 'VF 🇫🇷', VOSTFR: 'VOSTFR 🇬🇧+🇫🇷', VFQ:
 
 async function formatStreams(rawStreams, pageUrl, season, episode) {
     console.log(`[Stream] Resolving ${rawStreams.length} streams...`);
+    const addonBaseUrl = getRequestBaseUrl();
     let fsTitle = '';
     try {
         const meta = await scrapeMetadata(pageUrl);
@@ -563,6 +568,16 @@ async function formatStreams(rawStreams, pageUrl, season, episode) {
                 };
                 if (isHls) {
                     stream.behaviorHints.notWebReady = true;
+                    // Vidzy/FSvid master playlists list child playlists without the
+                    // ?s=TOK&e=EXP signature (their player re-signs each HLS request in
+                    // JS via videojs.Vhs.xhr.beforeRequest). Stremio doesn't run that JS:
+                    // child playlists and segments get 403 → infinite loading logo.
+                    // Route the playlist through our proxy, which propagates the token
+                    // down to every child playlist and segment URL.
+                    if (addonBaseUrl) {
+                        const referer = resolved.headers && resolved.headers.Referer;
+                        stream.url = buildProxyUrl(resolved.url, referer, addonBaseUrl);
+                    }
                 }
                 stream.behaviorHints.proxyHeaders = {
                     request: { 'User-Agent': HEADERS['User-Agent'], ...(resolved.headers || {}) },
@@ -589,7 +604,42 @@ const PORT = process.env.PORT || 7000;
 
 // Resolve the current FS base URL from fstream.info, then start the server
 resolveBaseUrl().then(() => {
-    serveHTTP(builder.getInterface(), { port: PORT });
-    console.log(`FrenchStream addon running at http://localhost:${PORT}/manifest.json`);
-    console.log(`Using FS base URL: ${getBaseUrl()}`);
+    const app = express();
+
+    // Capture the base URL Stremio used to reach us (LAN IP, ingress, reverse proxy)
+    // so proxied HLS playlist URLs point back to an address the player can fetch.
+    app.use((req, res, next) => {
+        const rawProto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+        const rawHost = req.headers['x-forwarded-host'] || req.headers.host || '';
+        const proto = String(rawProto).split(',')[0].trim() || 'http';
+        const host = String(rawHost).split(',')[0].trim();
+        const baseUrl = host ? `${proto}://${host}` : null;
+        runWithRequestContext({ baseUrl }, next);
+    });
+
+    app.use('/hls', createHlsRouter(express));
+    app.use(getRouter(builder.getInterface()));
+
+    const hasConfig = !!(manifest.config || []).length;
+    const landingHTML = landingTemplate(manifest);
+    app.get('/', (req, res) => {
+        if (hasConfig) {
+            res.redirect('/configure');
+        } else {
+            res.setHeader('content-type', 'text/html');
+            res.end(landingHTML);
+        }
+    });
+    if (hasConfig) {
+        app.get('/configure', (req, res) => {
+            res.setHeader('content-type', 'text/html');
+            res.end(landingHTML);
+        });
+    }
+
+    app.listen(PORT, () => {
+        console.log(`FrenchStream addon running at http://localhost:${PORT}/manifest.json`);
+        console.log(`HTTP addon accessible at: http://127.0.0.1:${PORT}/manifest.json`);
+        console.log(`Using FS base URL: ${getBaseUrl()}`);
+    });
 });

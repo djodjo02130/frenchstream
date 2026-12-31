@@ -90,6 +90,31 @@ check('validateUpstreamUrl rejette file:, localhost, IP privées', () => {
     assert(validateUpstreamUrl('https://u14.vidzy.org/hls/x/master.m3u8'));
 });
 
+const variantUris = (out) => out.split('\n')
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => new URL(new URL(l).searchParams.get('u')).pathname.split('/').slice(-2)[0]);
+
+check('audio séparé + plusieurs qualités : seule la meilleure reste, audio et sous-titres conservés', () => {
+    const variants = [
+        '#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9999999,BANDWIDTH=900000,AUDIO="aud"\nv_sd/index.m3u8',
+        '#EXT-X-STREAM-INF:BANDWIDTH=2652532,AUDIO="aud"\nv_src/index.m3u8',
+    ];
+    const media = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="VF",URI="a0/index.m3u8"\n'
+        + '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="VO",URI="a1/index.m3u8"\n'
+        + '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Francais",URI="s0/index.m3u8"\n';
+    for (const order of [variants, [...variants].reverse()]) {
+        const out = rewritePlaylist(`#EXTM3U\n${media}${order.join('\n')}\n`, MASTER, REF, BASE);
+        assert.deepStrictEqual(variantUris(out), ['v_src']);
+        assert.strictEqual((out.match(/#EXT-X-STREAM-INF/g) || []).length, 1);
+        assert.strictEqual((out.match(/#EXT-X-MEDIA/g) || []).length, 3);
+    }
+});
+
+check('audio intégré : toutes les qualités sont conservées', () => {
+    const out = rewritePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhigh/index.m3u8\n', MASTER, REF, BASE);
+    assert.deepStrictEqual(variantUris(out), ['low', 'high']);
+});
+
 check('buildProxyUrl sans referer', () => {
     const url = buildProxyUrl('https://cdn.tld/a/master.m3u8?s=1', '', BASE);
     assert(url.startsWith(`${BASE}/hls/playlist.m3u8?`));

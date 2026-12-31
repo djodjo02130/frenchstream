@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.22
+
+- Fix absence de son (aucune piste audio) dans Stremio sur les vidéos vidzy avec VF/VO séparées et plusieurs qualités : seule la meilleure qualité est désormais proposée pour ces vidéos, avec toutes les pistes audio et les sous-titres.
+
 ## 1.10.21
 
 - Fix lecture infinie dans Stremio (logo loading) : les playlists HLS vidzy/FSvid listent leurs sous-playlists (`v_src/index.m3u8`, `a0/index.m3u8`) **sans** la signature `?s=TOK&e=EXP` ; le lecteur du site la rajoutait en JS (`videojs.Vhs.xhr.beforeRequest`), Stremio ne l'exécute pas → 403 sur chaque sous-playlist/segment. Ajout d'un proxy HLS local (`/hls/playlist.m3u8`) qui télécharge les playlists, propage les paramètres de requête aux sous-playlists et segments, et réécrit les URIs (sous-playlists via le proxy, segments en absolu signé). `formatStreams` route les flux HLS via ce proxy en dérivant l'URL de base de la requête Stremio (`x-forwarded-host`/`Host`).
